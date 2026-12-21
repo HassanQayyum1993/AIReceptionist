@@ -72,6 +72,7 @@ export const SETUP_STEPS = [
   "Services",
   "Common questions",
   "Greeting & instructions",
+  "Test your receptionist",
 ] as const;
 
 export function defaultGreeting(name: string) {

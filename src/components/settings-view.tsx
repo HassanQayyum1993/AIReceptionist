@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { Business, Faq, Service } from "@/lib/business";
+import { TestCall } from "@/components/test-call";
 import { DetailsSection, ExtrasSection, FaqsSection, GreetingSection, HoursSection, ServicesSection } from "@/components/sections";
 
 export function SettingsView({ business, services, faqs }: { business: Business; services: Service[]; faqs: Faq[] }) {
@@ -21,6 +22,7 @@ export function SettingsView({ business, services, faqs }: { business: Business;
     { name: "Services", body: <ServicesSection services={services} {...common("Services")} /> },
     { name: "Common questions", body: <FaqsSection faqs={faqs} businessType={business.business_type} prefill={false} {...common("Common questions")} /> },
     { name: "Greeting & instructions", body: <GreetingSection business={business} {...common("Greeting & instructions")} /> },
+    { name: "Test your receptionist", body: <TestCall /> },
     { name: "Alerts & capacity", body: <ExtrasSection business={business} onSaved={done("Alerts & capacity")} /> },
   ];
   return (

@@ -22,10 +22,8 @@ async function context() {
 }
 
 function progress(nextStep?: number) {
-  if (!nextStep) return {};
-  return nextStep > 5
-    ? { setup_step: 5, setup_completed: true }
-    : { setup_step: nextStep };
+  // Step 6 (test your receptionist) is the last step; completing setup is a separate action.
+  return nextStep ? { setup_step: Math.min(nextStep, 6) } : {};
 }
 
 const detailsSchema = z.object({
@@ -151,4 +149,11 @@ export async function saveExtras(input: z.input<typeof extrasSchema>): Promise<S
   if (!ctx) return { error: "Please log in again." };
   const { error } = await ctx.supabase.from("businesses").update(parsed.data).eq("id", ctx.businessId);
   return error ? { error: "Could not save. Please try again." } : {};
+}
+
+export async function completeSetup(): Promise<SaveResult> {
+  const ctx = await context();
+  if (!ctx) return { error: "Please log in again." };
+  const { error } = await ctx.supabase.from("businesses").update({ setup_completed: true }).eq("id", ctx.businessId);
+  return error ? { error: "Could not finish setup. Please try again." } : {};
 }
