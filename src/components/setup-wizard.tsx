@@ -1,0 +1,61 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { SETUP_STEPS, type Business, type Faq, type Service } from "@/lib/business";
+import { DetailsSection, FaqsSection, GreetingSection, HoursSection, ServicesSection } from "@/components/sections";
+
+export function SetupWizard({ business, services, faqs }: { business: Business; services: Service[]; faqs: Faq[] }) {
+  const router = useRouter();
+  const [step, setStep] = useState(Math.min(Math.max(business.setup_step, 1), 5));
+  const data = { business, services, faqs };
+  const next = step + 1;
+  const label = step === 5 ? "Finish setup" : "Save and continue";
+  const done = () => {
+    if (step === 5) {
+      router.replace("/");
+      router.refresh();
+    } else {
+      setStep(next);
+      router.refresh();
+    }
+  };
+  const common = { submitLabel: label, nextStep: next, onSaved: done };
+
+  return (
+    <main className="mx-auto min-h-screen max-w-2xl space-y-6 p-4 sm:p-8">
+      <div>
+        <h1 className="text-2xl font-semibold">Set up your receptionist</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Step {step} of 5: {SETUP_STEPS[step - 1]}
+        </p>
+        <div className="mt-3 flex gap-1.5" aria-hidden>
+          {SETUP_STEPS.map((_, i) => (
+            <div key={i} className={`h-1.5 flex-1 rounded-full ${i < step ? "bg-foreground" : "bg-muted"}`} />
+          ))}
+        </div>
+      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>{SETUP_STEPS[step - 1]}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {step === 1 && <DetailsSection key={`1-${JSON.stringify(data.business)}`} business={data.business} {...common} />}
+          {step === 2 && <HoursSection key={`2-${JSON.stringify(data.business.opening_hours)}`} business={data.business} {...common} />}
+          {step === 3 && <ServicesSection key={`3-${JSON.stringify(data.services)}`} services={data.services} {...common} />}
+          {step === 4 && (
+            <FaqsSection key={`4-${JSON.stringify(data.faqs)}`} faqs={data.faqs} businessType={data.business.business_type} prefill {...common} />
+          )}
+          {step === 5 && <GreetingSection key={`5-${data.business.greeting}${data.business.ai_instructions}`} business={data.business} {...common} />}
+        </CardContent>
+      </Card>
+      {step > 1 && (
+        <Button variant="ghost" onClick={() => setStep(step - 1)}>
+          ← Back
+        </Button>
+      )}
+    </main>
+  );
+}
