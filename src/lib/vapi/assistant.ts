@@ -12,8 +12,13 @@ export const PROVIDERS = {
   voice: { provider: "11labs", voiceId: "21m00Tcm4TlvDq8ikWAM", model: "eleven_multilingual_v2" },
 } as const;
 
+/**
+ * Vapi rejects the whole call unless the webhook URL is https, so on a local run
+ * (http://localhost) there is no webhook: the call works, but isn't saved to the Calls page.
+ */
 export function webhookUrl(businessId: string) {
-  const base = (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
+  const base = (process.env.APP_URL ?? "").replace(/\/$/, "");
+  if (!base.startsWith("https://") || !process.env.VAPI_WEBHOOK_SECRET) return undefined;
   return `${base}/api/vapi/webhook?b=${businessId}&sig=${signBusiness(businessId)}`;
 }
 
@@ -24,6 +29,7 @@ export function buildAssistantConfig(
   faqs: Faq[],
   now: Date = new Date(),
 ) {
+  const url = webhookUrl(business.id);
   return {
     name: business.name.slice(0, 40) || "Receptionist",
     firstMessage:
@@ -49,7 +55,7 @@ export function buildAssistantConfig(
       },
     },
     serverMessages: ["end-of-call-report", "status-update"],
-    server: { url: webhookUrl(business.id) },
+    ...(url ? { server: { url } } : {}),
     metadata: { businessId: business.id },
   };
 }

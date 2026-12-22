@@ -14,6 +14,7 @@ export function TestCall() {
   const [lines, setLines] = useState<Line[]>([]);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const vapiRef = useRef<any>(null);
+  const [saved, setSaved] = useState(false);
 
   async function start() {
     setError(undefined);
@@ -25,6 +26,7 @@ export function TestCall() {
       setStatus("idle");
       return;
     }
+    setSaved("server" in cfg.assistant);
     try {
       const { default: Vapi } = await import("@vapi-ai/web");
       const vapi = new Vapi(cfg.publicKey);
@@ -72,7 +74,14 @@ export function TestCall() {
       {status === "live" && <p className="text-sm text-emerald-700">Call in progress, you can speak now.</p>}
       {status === "ended" && (
         <p className="text-sm text-muted-foreground">
-          Call ended. It will appear on the <Link href="/calls" className="underline">Calls</Link> page in a few seconds.
+          Call ended.{" "}
+          {saved ? (
+            <>
+              It will appear on the <Link href="/calls" className="underline">Calls</Link> page in a few seconds.
+            </>
+          ) : (
+            "Test calls aren't saved to the Calls page until the app is online."
+          )}
         </p>
       )}
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
