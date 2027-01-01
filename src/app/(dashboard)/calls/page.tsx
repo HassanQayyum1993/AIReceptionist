@@ -17,6 +17,8 @@ type Call = {
 const FILTERS = [
   { value: "", label: "All" },
   { value: "answered", label: "Answered" },
+  { value: "booked", label: "Booked" },
+  { value: "message", label: "Message" },
   { value: "hung_up", label: "Hung up" },
 ];
 
@@ -45,7 +47,7 @@ export default async function CallsPage({ searchParams }: { searchParams: Promis
     <div className="space-y-5">
       <h1 className="text-2xl font-semibold">Calls</h1>
       <form className="flex flex-wrap items-center gap-2" method="get">
-        <div className="flex gap-1">
+        <div className="flex flex-wrap gap-1">
           {FILTERS.map((f) => (
             <Link
               key={f.value}
