@@ -7,6 +7,9 @@ import { Button } from "@/components/ui/button";
 import { SETUP_STEPS, type Business, type Faq, type Service } from "@/lib/business";
 import { completeSetup } from "@/app/actions/business";
 import { TestCall } from "@/components/test-call";
+import { AiNumber } from "@/components/ai-number";
+import { ForwardingGuide } from "@/components/forwarding-guide";
+import { ReceptionistSwitch } from "@/components/receptionist-switch";
 import { DetailsSection, FaqsSection, GreetingSection, HoursSection, ServicesSection } from "@/components/sections";
 
 export function SetupWizard({ business, services, faqs }: { business: Business; services: Service[]; faqs: Faq[] }) {
@@ -57,7 +60,19 @@ export function SetupWizard({ business, services, faqs }: { business: Business; 
           {step === 5 && <GreetingSection key={`5-${data.business.greeting}${data.business.ai_instructions}`} business={data.business} {...common} />}
           {step === 6 && (
             <div className="space-y-6">
+              <AiNumber number={business.ai_phone_number} />
               <TestCall />
+              {business.ai_phone_number && (
+                <p className="rounded-md bg-muted/50 p-3 text-sm">
+                  Now call it from your phone: dial <strong>{business.ai_phone_number}</strong> and ask about your hours or
+                  book an appointment. Switch the receptionist on first.
+                </p>
+              )}
+              <ReceptionistSwitch on={!!business.receptionist_on} hasNumber={!!business.ai_phone_number} />
+              <div className="space-y-2">
+                <p className="font-medium">Forward your calls</p>
+                <ForwardingGuide number={business.ai_phone_number} />
+              </div>
               {finishError && <p role="alert" className="text-sm text-red-600">{finishError}</p>}
               <Button type="button" onClick={finish} disabled={finishing}>
                 {finishing ? "Finishing…" : "Finish setup"}

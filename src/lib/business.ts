@@ -41,6 +41,7 @@ export function normalizeHours(raw: unknown): OpeningHours {
 
 export type Business = {
   id: string;
+  owner_id?: string;
   owner_name: string;
   name: string;
   business_type: BusinessType;
@@ -52,6 +53,8 @@ export type Business = {
   ai_instructions: string;
   alert_email: string;
   capacity: number;
+  ai_phone_number?: string | null;
+  receptionist_on?: boolean;
   setup_step: number;
   setup_completed: boolean;
 };

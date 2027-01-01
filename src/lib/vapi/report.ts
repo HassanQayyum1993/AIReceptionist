@@ -58,3 +58,8 @@ export function parseEndOfCallReport(message: any) {
 export function dialedNumber(message: any): string {
   return String(message?.phoneNumber?.number ?? message?.call?.phoneNumber?.number ?? "");
 }
+
+/** The number the caller is ringing from (empty for browser calls). */
+export function callerNumber(message: any): string {
+  return String(message?.customer?.number ?? message?.call?.customer?.number ?? "");
+}
