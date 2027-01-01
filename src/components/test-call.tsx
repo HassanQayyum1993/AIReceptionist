@@ -1,59 +1,75 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import type { Room } from "livekit-client";
 import { Button } from "@/components/ui/button";
-import { getTestCallConfig } from "@/app/actions/vapi";
+import { getTestCallSession } from "@/app/actions/uplift";
 
 type Status = "idle" | "connecting" | "live" | "ended";
-type Line = { role: string; text: string };
+type Line = { id: string; role: "user" | "assistant"; text: string };
 
+/** Browser test call: joins the Uplift assistant's LiveKit room with the microphone on. */
 export function TestCall() {
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState<string>();
   const [lines, setLines] = useState<Line[]>([]);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const vapiRef = useRef<any>(null);
   const [saved, setSaved] = useState(false);
+  const roomRef = useRef<Room | null>(null);
+  const audioRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => () => void roomRef.current?.disconnect(), []);
 
   async function start() {
     setError(undefined);
     setLines([]);
     setStatus("connecting");
-    const cfg = await getTestCallConfig();
-    if (!cfg.ok) {
-      setError(cfg.error);
+    const session = await getTestCallSession();
+    if (!session.ok) {
+      setError(session.error);
       setStatus("idle");
       return;
     }
-    setSaved("server" in cfg.assistant);
+    setSaved(session.saved);
     try {
-      const { default: Vapi } = await import("@vapi-ai/web");
-      const vapi = new Vapi(cfg.publicKey);
-      vapiRef.current = vapi;
-      vapi.on("call-start", () => setStatus("live"));
-      vapi.on("call-end", () => setStatus("ended"));
-      vapi.on("error", (e: unknown) => {
-        console.error("Vapi error", e);
-        setError("The call had a problem. Check your microphone permission and try again.");
-        setStatus("idle");
+      const { Room, RoomEvent, Track } = await import("livekit-client");
+      const room = new Room({ adaptiveStream: true, dynacast: true });
+      roomRef.current = room;
+
+      room.on(RoomEvent.TrackSubscribed, (track) => {
+        if (track.kind === Track.Kind.Audio) audioRef.current?.appendChild(track.attach());
       });
-      vapi.on("message", (m: { type?: string; role?: string; transcript?: string; transcriptType?: string }) => {
-        if (m.type === "transcript" && m.transcriptType === "final" && m.transcript) {
-          setLines((l) => [...l, { role: m.role ?? "assistant", text: m.transcript! }]);
-        }
+      room.on(RoomEvent.TrackUnsubscribed, (track) => track.detach().forEach((el) => el.remove()));
+      room.on(RoomEvent.Disconnected, () => setStatus("ended"));
+
+      // Live captions, if the agent sends them (LiveKit's standard "lk.transcription" text streams).
+      room.registerTextStreamHandler("lk.transcription", async (reader, participant) => {
+        const text = (await reader.readAll()).trim();
+        if (!text) return;
+        const id = reader.info.attributes?.["lk.segment_id"] ?? reader.info.id;
+        const role = participant.identity === room.localParticipant.identity ? "user" : "assistant";
+        setLines((l) => {
+          const i = l.findIndex((x) => x.id === id);
+          if (i < 0) return [...l, { id, role, text }];
+          const copy = l.slice();
+          copy[i] = { id, role, text };
+          return copy;
+        });
       });
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await vapi.start(cfg.assistant as any);
+
+      await room.connect(session.wsUrl, session.token);
+      await room.localParticipant.setMicrophoneEnabled(true);
+      setStatus("live");
     } catch (e) {
       console.error(e);
+      roomRef.current?.disconnect();
       setError("Couldn't start the call. Allow microphone access and try again.");
       setStatus("idle");
     }
   }
 
   function stop() {
-    vapiRef.current?.stop();
+    roomRef.current?.disconnect();
   }
 
   return (
@@ -77,18 +93,19 @@ export function TestCall() {
           Call ended.{" "}
           {saved ? (
             <>
-              It will appear on the <Link href="/calls" className="underline">Calls</Link> page in a few seconds.
+              It will appear on the <Link href="/calls" className="underline">Calls</Link> page in a minute or so.
             </>
           ) : (
-            "Test calls aren't saved to the Calls page until the app is online."
+            "Test calls aren't saved to the Calls page until the app is online and the Uplift webhooks are set up."
           )}
         </p>
       )}
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      <div ref={audioRef} hidden />
       {lines.length > 0 && (
         <div className="max-h-64 space-y-2 overflow-y-auto rounded-md border bg-muted/30 p-3 text-sm">
-          {lines.map((l, i) => (
-            <p key={i}>
+          {lines.map((l) => (
+            <p key={l.id} dir="auto">
               <span className="font-medium">{l.role === "user" ? "You" : "Receptionist"}:</span> {l.text}
             </p>
           ))}

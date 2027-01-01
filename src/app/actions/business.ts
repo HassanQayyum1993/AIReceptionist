@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { DAYS } from "@/lib/business";
+import { syncAssistantQuietly } from "@/lib/uplift/sync";
 
 export type SaveResult = { error?: string };
 
@@ -43,7 +44,10 @@ export async function saveDetails(input: z.input<typeof detailsSchema>, nextStep
     .from("businesses")
     .update({ ...parsed.data, ...progress(nextStep) })
     .eq("id", ctx.businessId);
-  return error ? { error: "Could not save. Please try again." } : {};
+  if (error) return { error: "Could not save. Please try again." };
+  // Keep the Uplift assistant in step with what the owner just saved.
+  await syncAssistantQuietly(ctx.businessId);
+  return {};
 }
 
 const time = z.string().regex(/^\d{2}:\d{2}$/, "Enter valid times.");
@@ -70,7 +74,10 @@ export async function saveHours(input: z.input<typeof hoursSchema>, nextStep?: n
     .from("businesses")
     .update({ opening_hours: parsed.data, ...progress(nextStep) })
     .eq("id", ctx.businessId);
-  return error ? { error: "Could not save. Please try again." } : {};
+  if (error) return { error: "Could not save. Please try again." };
+  // Keep the Uplift assistant in step with what the owner just saved.
+  await syncAssistantQuietly(ctx.businessId);
+  return {};
 }
 
 const servicesSchema = z.array(
@@ -96,6 +103,7 @@ export async function saveServices(input: z.input<typeof servicesSchema>, nextSt
     if (error) return { error: "Could not save. Please try again." };
   }
   if (nextStep) await ctx.supabase.from("businesses").update(progress(nextStep)).eq("id", ctx.businessId);
+  await syncAssistantQuietly(ctx.businessId);
   return {};
 }
 
@@ -117,6 +125,7 @@ export async function saveFaqs(input: z.input<typeof faqsSchema>, nextStep?: num
     if (error) return { error: "Could not save. Please try again." };
   }
   if (nextStep) await ctx.supabase.from("businesses").update(progress(nextStep)).eq("id", ctx.businessId);
+  await syncAssistantQuietly(ctx.businessId);
   return {};
 }
 
@@ -134,7 +143,10 @@ export async function saveGreeting(input: z.input<typeof greetingSchema>, nextSt
     .from("businesses")
     .update({ ...parsed.data, ...progress(nextStep) })
     .eq("id", ctx.businessId);
-  return error ? { error: "Could not save. Please try again." } : {};
+  if (error) return { error: "Could not save. Please try again." };
+  // Keep the Uplift assistant in step with what the owner just saved.
+  await syncAssistantQuietly(ctx.businessId);
+  return {};
 }
 
 const extrasSchema = z.object({
@@ -148,7 +160,10 @@ export async function saveExtras(input: z.input<typeof extrasSchema>): Promise<S
   const ctx = await context();
   if (!ctx) return { error: "Please log in again." };
   const { error } = await ctx.supabase.from("businesses").update(parsed.data).eq("id", ctx.businessId);
-  return error ? { error: "Could not save. Please try again." } : {};
+  if (error) return { error: "Could not save. Please try again." };
+  // Keep the Uplift assistant in step with what the owner just saved.
+  await syncAssistantQuietly(ctx.businessId);
+  return {};
 }
 
 export async function completeSetup(): Promise<SaveResult> {

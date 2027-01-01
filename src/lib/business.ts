@@ -55,6 +55,8 @@ export type Business = {
   capacity: number;
   ai_phone_number?: string | null;
   receptionist_on?: boolean;
+  /** Uplift AI stored assistant for this business (uplift branch). */
+  uplift_assistant_id?: string | null;
   setup_step: number;
   setup_completed: boolean;
 };

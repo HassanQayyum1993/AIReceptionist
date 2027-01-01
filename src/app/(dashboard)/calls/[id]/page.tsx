@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { OutcomeBadge } from "@/components/outcome-badge";
-import type { TranscriptLine } from "@/lib/vapi/report";
+import type { TranscriptLine } from "@/lib/uplift/report";
+import { uplift, upliftConfigured } from "@/lib/uplift/client";
 
 type Call = {
   id: string;
@@ -15,7 +16,20 @@ type Call = {
   transcript: TranscriptLine[];
   recording_url: string | null;
   outcome: string;
+  vapi_call_id: string;
 };
+
+/** Uplift recording links expire after an hour, so ask Uplift for a fresh one each time the page opens. */
+async function freshRecordingUrl(call: Call): Promise<string | null> {
+  if (call.recording_url) return call.recording_url;
+  if (!upliftConfigured() || !call.vapi_call_id) return null;
+  try {
+    const detail = await uplift.sessionDetail(call.vapi_call_id);
+    return typeof detail?.audioUrl === "string" ? detail.audioUrl : null;
+  } catch {
+    return null;
+  }
+}
 
 export default async function CallDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -23,9 +37,10 @@ export default async function CallDetailPage({ params }: { params: Promise<{ id:
   const supabase = await createClient();
   const { data: call } = await supabase.from("calls").select("*").eq("id", id).maybeSingle<Call>();
   if (!call) notFound();
-  const [{ data: appts }, { data: msgs }] = await Promise.all([
+  const [{ data: appts }, { data: msgs }, recordingUrl] = await Promise.all([
     supabase.from("appointments").select("id,service_name,customer_name,starts_at,status").eq("call_id", call.id).order("starts_at"),
     supabase.from("messages").select("id,caller_name,reason,urgent").eq("call_id", call.id),
+    freshRecordingUrl(call),
   ]);
 
   return (
@@ -72,8 +87,8 @@ export default async function CallDetailPage({ params }: { params: Promise<{ id:
 
       <section className="rounded-lg border bg-background p-4">
         <h2 className="text-sm font-semibold">Recording</h2>
-        {call.recording_url ? (
-          <audio controls src={call.recording_url} className="mt-2 w-full" />
+        {recordingUrl ? (
+          <audio controls src={recordingUrl} className="mt-2 w-full" />
         ) : (
           <p className="mt-2 text-sm text-muted-foreground">No recording available.</p>
         )}

@@ -11,24 +11,29 @@ export type ToolContext = {
   admin: Admin;
   business: Business;
   services: Service[];
-  vapiCallId: string;
+  /** Uplift call (session) id, stored in the vapi_call_id columns. Empty when unknown. */
+  callId: string;
   callerNumber: string;
   now: Date;
 };
 
-/** Tool definitions given to the Vapi assistant. `serverUrl` is where Vapi posts the tool calls. */
-export function toolDefinitions(services: Service[], serverUrl: string) {
+/**
+ * Webhook tools for one business's Uplift assistant. Uplift posts each call to the tool endpoint
+ * connection `connectionId` (our /api/uplift/tools route) and reads our JSON reply as the result.
+ */
+export function toolDefinitions(services: Service[], connectionId: string, ref: string) {
   const serviceNames = services.map((s) => s.name).filter(Boolean);
   const service = serviceNames.length
     ? { type: "string", enum: serviceNames, description: "The service, exactly as listed." }
     : { type: "string", description: "The service name." };
   const date = { type: "string", description: "Date in YYYY-MM-DD (Pakistan time)." };
   const time = { type: "string", description: "Start time in 24-hour HH:MM (Pakistan time), e.g. 16:30." };
+  const business_ref = { type: "string", enum: [ref], description: "Always exactly this value." };
   const fn = (name: string, description: string, properties: Record<string, unknown>, required: string[]) => ({
-    type: "function",
-    async: false,
-    function: { name, description, parameters: { type: "object", properties, required } },
-    server: { url: serverUrl },
+    name,
+    description,
+    parameters: { type: "object", properties: { business_ref, ...properties }, required: ["business_ref", ...required] },
+    execution: { type: "tool_endpoint", connectionId },
   });
   return [
     fn(
@@ -45,16 +50,16 @@ export function toolDefinitions(services: Service[], serverUrl: string) {
         date,
         time,
         customer_name: { type: "string", description: "The caller's name." },
-        customer_phone: { type: "string", description: "Phone number for the booking. Use the calling number unless they gave another." },
+        customer_phone: { type: "string", description: "Phone number for the booking. Leave empty to use the calling number." },
         notes: { type: "string", description: "Anything extra the caller mentioned, such as first visit." },
       },
-      ["service", "date", "time", "customer_name", "customer_phone"],
+      ["service", "date", "time", "customer_name"],
     ),
     fn(
       "find_appointments",
       "Find the caller's upcoming appointments by phone number, to change or cancel one.",
-      { customer_phone: { type: "string", description: "Phone number the booking was made with. Use the calling number unless they gave another." } },
-      ["customer_phone"],
+      { customer_phone: { type: "string", description: "Phone number the booking was made with. Leave empty to use the calling number." } },
+      [],
     ),
     fn(
       "reschedule_appointment",
@@ -73,11 +78,11 @@ export function toolDefinitions(services: Service[], serverUrl: string) {
       "Take a message for the business team, who will call the caller back. Only call once you have their name, confirmed phone number and reason.",
       {
         caller_name: { type: "string", description: "The caller's name." },
-        phone: { type: "string", description: "Number to call back. Use the calling number unless they gave another." },
+        phone: { type: "string", description: "Number to call back. Leave empty to use the calling number." },
         reason: { type: "string", description: "Why they called, in their own words (keep Urdu as Urdu)." },
         urgent: { type: "boolean", description: "True for complaints or urgent issues." },
       },
-      ["caller_name", "phone", "reason", "urgent"],
+      ["caller_name", "reason", "urgent"],
     ),
   ];
 }
@@ -165,7 +170,7 @@ async function bookAppointment(ctx: ToolContext, args: any) {
       ends_at: new Date(start.getTime() + svc.duration_minutes * 60_000).toISOString(),
       notes: String(args.notes ?? "").trim(),
       source: "ai",
-      vapi_call_id: ctx.vapiCallId || null,
+      vapi_call_id: ctx.callId || null,
     })
     .select("id")
     .single();
@@ -231,7 +236,7 @@ async function rescheduleAppointment(ctx: ToolContext, args: any) {
     .update({
       starts_at: start.toISOString(),
       ends_at: new Date(start.getTime() + duration * 60_000).toISOString(),
-      vapi_call_id: ctx.vapiCallId || null,
+      vapi_call_id: ctx.callId || null,
       updated_at: new Date().toISOString(),
     })
     .eq("id", appt.id);
@@ -254,7 +259,7 @@ async function cancelAppointment(ctx: ToolContext, args: any) {
   if (!appt || appt.status !== "booked") return { error: "Appointment not found. Use find_appointments first." };
   const { error } = await ctx.admin
     .from("appointments")
-    .update({ status: "cancelled", vapi_call_id: ctx.vapiCallId || null, updated_at: new Date().toISOString() })
+    .update({ status: "cancelled", vapi_call_id: ctx.callId || null, updated_at: new Date().toISOString() })
     .eq("id", appt.id);
   if (error) return { cancelled: false, error: "The cancellation could not be saved. Offer to take a message instead." };
 
@@ -276,7 +281,7 @@ async function takeMessage(ctx: ToolContext, args: any) {
     phone: String(args.phone ?? "").trim() || ctx.callerNumber,
     reason: String(args.reason ?? "").trim(),
     urgent: args.urgent === true || args.urgent === "true",
-    vapi_call_id: ctx.vapiCallId || null,
+    vapi_call_id: ctx.callId || null,
   };
   if (!row.reason) return { error: "Ask why they are calling first." };
   const { error } = await ctx.admin.from("messages").insert(row);
@@ -294,26 +299,6 @@ const HANDLERS: Record<string, (ctx: ToolContext, args: any) => Promise<unknown>
   cancel_appointment: cancelAppointment,
   take_message: takeMessage,
 };
-
-/** The tool calls in a Vapi `tool-calls` message, with arguments parsed. */
-export function parseToolCalls(message: any): { id: string; name: string; args: any }[] {
-  const list: any[] = Array.isArray(message?.toolCallList)
-    ? message.toolCallList
-    : Array.isArray(message?.toolWithToolCallList)
-      ? message.toolWithToolCallList.map((t: any) => t.toolCall)
-      : [];
-  return list.filter(Boolean).map((c) => {
-    let args = c.function?.arguments ?? c.arguments ?? {};
-    if (typeof args === "string") {
-      try {
-        args = JSON.parse(args);
-      } catch {
-        args = {};
-      }
-    }
-    return { id: String(c.id ?? ""), name: String(c.function?.name ?? c.name ?? ""), args: args ?? {} };
-  });
-}
 
 export async function runTool(ctx: ToolContext, name: string, args: any) {
   const handler = HANDLERS[name];

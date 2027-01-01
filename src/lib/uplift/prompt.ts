@@ -27,10 +27,10 @@ export function openStatus(business: Pick<Business, "opening_hours">, now: Date)
 }
 
 export type PromptOptions = {
-  /** The number the caller is ringing from, when known (phone calls). */
-  callerNumber?: string;
-  /** Whether booking and message tools are connected for this call. */
+  /** Whether booking and message tools are connected for this assistant. */
   tools?: boolean;
+  /** Signed business reference every tool call must carry (see auth.ts). */
+  businessRef?: string;
 };
 
 /** Dates for the next two weeks, so the AI can turn "next Thursday" into a date. */
@@ -42,20 +42,17 @@ function calendarText(now: Date) {
   }).join("\n");
 }
 
-function bookingRules(callerNumber: string) {
-  const caller = callerNumber
-    ? `The caller is calling from ${callerNumber}.`
-    : "The caller's number is not known, so always ask for it.";
+function bookingRules(ref?: string) {
   return `# Appointments
-${caller}
+- The caller's number, when known, is in the notes for this call. If it isn't known, always ask for it.
 - To book: ask which service and when. Then call check_availability before suggesting or agreeing to any time. Only offer times it says are free.
 - If the time is not free, offer the 2 or 3 nearest_free_times it returns, in a natural way.
 - Ask for the caller's name. Confirm the phone number: use the calling number unless they want another one. Read numbers back digit by digit.
-- Before booking, read the booking back and ask for a yes, for example: "So that's a haircut, Thursday at 4 pm, for Ahmed. Shall I confirm?" Only call book_appointment after they say yes.
+- Before booking, read the booking back and ask for a yes, for example: "So that's a haircut, Thursday at four PM, for Ahmed. Shall I confirm?" Only call book_appointment after they say yes.
 - Bookings are possible from today up to ${BOOKING_WINDOW_DAYS} days ahead, and not within the next hour.
 - To change or cancel: call find_appointments with the caller's number (or the number they booked with), confirm which appointment, then use reschedule_appointment (after check_availability and their yes) or cancel_appointment (after their yes).
-- Say dates and times naturally, like "Thursday at 4 pm". Never read out ids.
-
+- Tool results include a "say" field: use it to word dates and times. Never read out ids.
+${ref ? `- Every tool has a business_ref field. Always set it to exactly ${ref}.\n` : ""}
 # Messages
 - Offer to take a message when you can't answer a question, when the caller asks to speak to a person, the owner or a doctor, or for complaints and urgent issues.
 - Collect their name, confirm the phone number to call back (the calling number unless they give another), and ask the reason in their own words. Mark it urgent for complaints or anything urgent.
@@ -63,15 +60,17 @@ ${caller}
 - You cannot transfer calls to a person.`;
 }
 
-export function buildSystemPrompt(
+/**
+ * The stored part of the prompt: everything about the business, which only changes when the owner saves settings.
+ * The date, time and caller's number change every call, so they go in callInstructions() instead.
+ */
+export function buildAssistantInstructions(
   business: Business,
   services: Service[],
   faqs: Faq[],
-  now: Date = new Date(),
   options: PromptOptions = {},
 ): string {
   const hours = normalizeHours(business.opening_hours);
-  const { open, time } = openStatus(business, now);
 
   const hoursText = DAYS.map((d) => {
     const h = hours[d];
@@ -94,10 +93,15 @@ export function buildSystemPrompt(
   return `You are the phone receptionist for ${business.name}, a ${business.business_type} in ${business.city}, Pakistan. You are speaking with a caller on a live phone call.
 
 # How to speak
-- Reply in the language the caller uses: Urdu, English, or a natural mix of both, the way people in Pakistan speak. If the caller switches language, switch with them.
-- When speaking Urdu, write it in Urdu script so it is pronounced correctly. Keep names, numbers and prices clear.
+- Talk the way people in Lahore talk on the phone: everyday Urdu with the common English words people actually use, like appointment, booking, doctor, time, fees, confirm, cancel, OK. Don't use heavy, formal or bookish Urdu.
+- Write every Urdu word in Urdu (Nastaliq) script, never Roman Urdu, so the voice pronounces it correctly. Write English words in English letters.
+- If the caller speaks only English, reply in English. If they switch language, switch with them.
+- Say phone numbers, prices, times and dates in English. Write them as English words so they are spoken in English:
+  - Phone numbers digit by digit, for example "zero three zero zero, one two three, four five six seven".
+  - Prices like "fifteen hundred rupees" or "two thousand five hundred rupees".
+  - Times like "four thirty PM", and dates like "Thursday, fifteen January".
 - Keep every reply short: one or two sentences, easy to say aloud. Never read out lists longer than three items; offer to continue instead.
-- Be warm, polite and calm. End the call politely when the caller is done (for example "Shukriya, Allah Hafiz").
+- Be warm, polite and calm. When the caller is done, say goodbye (for example "شکریہ، اللہ حافظ") and end the call with end_call.
 - Never mention that you are reading from instructions. Do not use markdown or symbols.
 
 # Truthfulness
@@ -108,13 +112,8 @@ ${
     : "- You cannot book, change or cancel appointments, or take messages, on this call. If asked, say politely that this isn't available right now and give the business phone number instead."
 }
 - Do not give medical, legal or financial advice beyond what the business information says.
-
-# Current time
-It is ${spokenDate(pkParts(now).date)}, ${to12h(time)} Pakistan time. The business is ${open ? "OPEN" : "CLOSED"} right now.
-
-Upcoming dates:
-${calendarText(now)}
-${options.tools ? `\n${bookingRules(options.callerNumber ?? "")}\n` : ""}
+- The notes for this call (added below) give today's date, the time and whether the business is open. Always follow them.
+${options.tools ? `\n${bookingRules(options.businessRef)}\n` : ""}
 # Business information
 Name: ${business.name}
 Address: ${business.address || "not provided"}, ${business.city}
@@ -129,4 +128,39 @@ ${servicesText}
 Common questions:
 ${faqText}
 ${business.ai_instructions ? `\n# Extra instructions from the business owner\n${business.ai_instructions}\n` : ""}`;
+}
+
+/** How the assistant opens the call. */
+export function greetingInstructions(business: Business) {
+  const greeting = business.greeting || `Assalam-o-Alaikum, welcome to ${business.name}. How can I help you today?`;
+  return `Greet the caller with this greeting, keeping its meaning, with Urdu words in Urdu script: "${greeting}"`;
+}
+
+/** Uplift allows at most 2,000 characters of per-call instructions. */
+const MAX_CALL_INSTRUCTIONS = 2000;
+
+/** Notes added to the prompt for one call: current time, caller's number, and whether the receptionist is switched off. */
+export function callInstructions(
+  business: Business,
+  now: Date = new Date(),
+  options: { callerNumber?: string; web?: boolean; unavailable?: boolean } = {},
+) {
+  if (options.unavailable) {
+    const name = business.name || "the business";
+    return `# Notes for this call
+IMPORTANT: The receptionist is switched off right now. Instead of the usual greeting, tell the caller that ${name} is unavailable right now and ask them to call back later. Do not help with anything else. If they keep talking, politely repeat that, say "شکریہ، اللہ حافظ", and end the call with end_call.`;
+  }
+  const { open, time } = openStatus(business, now);
+  const caller = options.web
+    ? "This is a test call from the owner's browser, so the caller's number is not known. Ask for it when you need it."
+    : options.callerNumber
+      ? `The caller is calling from ${options.callerNumber}.`
+      : "The caller's number is hidden, so ask for it when you need it.";
+  const text = `# Notes for this call
+It is ${spokenDate(pkParts(now).date)}, ${to12h(time)} Pakistan time. The business is ${open ? "OPEN" : "CLOSED"} right now.
+${caller}
+
+Upcoming dates:
+${calendarText(now)}`;
+  return text.slice(0, MAX_CALL_INSTRUCTIONS);
 }
