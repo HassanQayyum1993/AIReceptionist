@@ -297,8 +297,8 @@ export function ExtrasSection({ business, onSaved }: { business: Business; onSav
     >
       <div className="space-y-1.5">
         <Label htmlFor="alert">Alert email</Label>
-        <Input id="alert" type="email" value={v.alert_email} onChange={(e) => setV({ ...v, alert_email: e.target.value })} required />
-        <p className="text-xs text-muted-foreground">Where booking and message emails will be sent (coming in a later update).</p>
+        <Input id="alert" type="email" value={v.alert_email} onChange={(e) => setV({ ...v, alert_email: e.target.value })} />
+        <p className="text-xs text-muted-foreground">Where emails go when the AI takes a message or books, moves or cancels an appointment. Leave empty to use your login email.</p>
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="capacity">Appointments at the same time</Label>

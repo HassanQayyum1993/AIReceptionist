@@ -23,6 +23,10 @@ export default async function CallDetailPage({ params }: { params: Promise<{ id:
   const supabase = await createClient();
   const { data: call } = await supabase.from("calls").select("*").eq("id", id).maybeSingle<Call>();
   if (!call) notFound();
+  const [{ data: appts }, { data: msgs }] = await Promise.all([
+    supabase.from("appointments").select("id,service_name,customer_name,starts_at,status").eq("call_id", call.id).order("starts_at"),
+    supabase.from("messages").select("id,caller_name,reason,urgent").eq("call_id", call.id),
+  ]);
 
   return (
     <div className="space-y-6">
@@ -42,6 +46,29 @@ export default async function CallDetailPage({ params }: { params: Promise<{ id:
         <h2 className="text-sm font-semibold">Summary</h2>
         <p className="mt-2 text-sm">{call.summary || "No summary available for this call."}</p>
       </section>
+
+      {((appts ?? []).length > 0 || (msgs ?? []).length > 0) && (
+        <section className="rounded-lg border bg-background p-4">
+          <h2 className="text-sm font-semibold">On this call</h2>
+          <ul className="mt-2 space-y-1 text-sm">
+            {(appts ?? []).map((a) => (
+              <li key={a.id}>
+                <Link href="/appointments" className="underline">
+                  {a.status === "cancelled" ? "Cancelled" : "Appointment"}: {a.service_name} for {a.customer_name},{" "}
+                  {new Date(a.starts_at).toLocaleString("en-PK", { timeZone: "Asia/Karachi", dateStyle: "medium", timeStyle: "short" })}
+                </Link>
+              </li>
+            ))}
+            {(msgs ?? []).map((m) => (
+              <li key={m.id}>
+                <Link href="/messages" className="underline">
+                  {m.urgent ? "Urgent message" : "Message"} from {m.caller_name || "caller"}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="rounded-lg border bg-background p-4">
         <h2 className="text-sm font-semibold">Recording</h2>

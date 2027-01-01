@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { Business, Faq, Service } from "@/lib/business";
 import { TestCall } from "@/components/test-call";
+import { AiNumber } from "@/components/ai-number";
+import { ForwardingGuide } from "@/components/forwarding-guide";
 import { DetailsSection, ExtrasSection, FaqsSection, GreetingSection, HoursSection, ServicesSection } from "@/components/sections";
 
 export function SettingsView({ business, services, faqs }: { business: Business; services: Service[]; faqs: Faq[] }) {
@@ -23,6 +25,15 @@ export function SettingsView({ business, services, faqs }: { business: Business;
     { name: "Common questions", body: <FaqsSection faqs={faqs} businessType={business.business_type} prefill={false} {...common("Common questions")} /> },
     { name: "Greeting & instructions", body: <GreetingSection business={business} {...common("Greeting & instructions")} /> },
     { name: "Test your receptionist", body: <TestCall /> },
+    {
+      name: "Phone number & call forwarding",
+      body: (
+        <div className="space-y-4">
+          <AiNumber number={business.ai_phone_number} />
+          <ForwardingGuide number={business.ai_phone_number} />
+        </div>
+      ),
+    },
     { name: "Alerts & capacity", body: <ExtrasSection business={business} onSaved={done("Alerts & capacity")} /> },
   ];
   return (

@@ -138,7 +138,7 @@ export async function saveGreeting(input: z.input<typeof greetingSchema>, nextSt
 }
 
 const extrasSchema = z.object({
-  alert_email: z.string().trim().email("Enter a valid alert email."),
+  alert_email: z.string().trim().pipe(z.union([z.literal(""), z.email("Enter a valid alert email.")])),
   capacity: z.number().int().min(1, "Capacity must be at least 1.").max(100),
 });
 
